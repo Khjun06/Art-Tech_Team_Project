@@ -1,6 +1,3 @@
-/** 기본적인 캐릭터 움직임, 공격과 이미지를 제외한 모든 코드는 AI의 도움을
-받았습니다. */ 
-
 // ==========================================
 // 🎮 1. 전역 변수 및 게임 상태
 // ==========================================
@@ -25,7 +22,11 @@ const KEYS = { W: 87, A: 65, S: 83, D: 68 };  // 이동 키 설정
 
 // 보스 처치 연출용 변수
 let bossDeathTimer = 0;
+let bossDeathFlash = 0;  // 추가: 보스 사망 시 화면 플래시 강도
 let deadBossPos = null, deadBossImg = null, deadBossW = 0, deadBossH = 0;
+
+// 승리 화면 연출용 변수
+let victoryConfetti = []; // 추가: 승리 화면 콘페티 효과 배열
 
 // ==========================================
 // 💬 2. 스토리 및 텍스트 데이터
@@ -210,6 +211,7 @@ function initGame() {
   initItems();
   boss = null;
   resetEntities();
+  victoryConfetti = []; // 콘페티 초기화
 }
 
 // 투사체 및 파티클 초기화
@@ -686,7 +688,7 @@ function checkCollisions() {
   }
 }
 
-// 보스 사망 시퀀스 시작
+// 보스 사망 시퀀스 시작 (이펙트 대폭 강화)
 function triggerBossDeath() {
   stopBGM();
   if (assets.sfx.bossClear) assets.sfx.bossClear.play();
@@ -699,11 +701,15 @@ function triggerBossDeath() {
   boss = null;
   gameState = "BOSS_DEATH";
   bossDeathTimer = 120;
-  EffectManager.startShake(30, 15);
-  EffectManager.spawnParticles(deadBossPos.x, deadBossPos.y, [255, 50, 50], 150, 20, 60);
+  bossDeathFlash = 255; // 화면 눈부심 효과 초기화
+  
+  EffectManager.startShake(45, 22); // 화면 흔들림 더욱 강하게
+  // 거대한 처치 파티클 한 번에 방출
+  EffectManager.spawnParticles(deadBossPos.x, deadBossPos.y, [255, 90, 40], 180, 22, 65);
+  EffectManager.spawnParticles(deadBossPos.x, deadBossPos.y, [255, 240, 150], 70, 14, 45);
 }
 
-// 보스 사망 연출 (폭발 및 화면 흔들림)
+// 보스 사망 연출 (폭발, 이중 쇼크웨이브 및 화면 플래시)
 function playBossDeath() {
   push();
   EffectManager.applyShake();
@@ -712,18 +718,45 @@ function playBossDeath() {
   entities.bossTears = []; entities.bossHazards = []; entities.bossLasers = [];
   for (let t of entities.tears) t.update(); cleanDeadEntities(entities.tears); for (let t of entities.tears) t.draw();
 
+  // 1. 강화 이펙트: 시간에 따라 거대하게 뻗어 나가는 원형 충격파(Shockwaves)
+  let waveRadius1 = map(bossDeathTimer, 120, 0, 0, width * 0.9);
+  let waveRadius2 = map(bossDeathTimer, 120, 0, 0, width * 1.3);
+  
+  noFill();
+  stroke(255, 70, 70, map(bossDeathTimer, 120, 0, 255, 0));
+  strokeWeight(6);
+  ellipse(deadBossPos.x, deadBossPos.y, waveRadius1);
+  
+  stroke(255, 220, 100, map(bossDeathTimer, 120, 0, 180, 0));
+  strokeWeight(3);
+  ellipse(deadBossPos.x, deadBossPos.y, waveRadius2);
+
+  // 2. 보스 이미지가 무작위로 요동치다 거대해지며 페이드아웃되는 연출
   if (deadBossImg) {
     push(); imageMode(CENTER);
+    let sizeScale = map(bossDeathTimer, 120, 0, 1.0, 1.6); // 소멸하며 부풀어 오름
     tint(255, 50, 50, map(bossDeathTimer, 0, 120, 0, 255));
-    image(deadBossImg, deadBossPos.x + random(-8, 8), deadBossPos.y + random(-8, 8), deadBossW, deadBossH);
+    image(deadBossImg, deadBossPos.x + random(-12, 12), deadBossPos.y + random(-12, 12), deadBossW * sizeScale, deadBossH * sizeScale);
     pop();
   }
 
-  if (bossDeathTimer % 15 === 0) {
-    EffectManager.spawnParticles(deadBossPos.x + random(-100, 100), deadBossPos.y + random(-100, 100), [255, random(100, 255), 0], 40, 10, 40);
-    EffectManager.startShake(10, 5);
+  // 3. 타이머 작동 중 연쇄 다중 연쇄 폭발 발생
+  if (bossDeathTimer % 10 === 0) {
+    let rx = deadBossPos.x + random(-deadBossW / 3, deadBossW / 3);
+    let ry = deadBossPos.y + random(-deadBossH / 3, deadBossH / 3);
+    EffectManager.spawnParticles(rx, ry, [255, random(130, 255), 0], 35, 12, 40);
+    EffectManager.spawnParticles(rx, ry, [255, 60, 60], 20, 8, 30);
+    EffectManager.startShake(12, 8);
   }
   EffectManager.updateAndDrawParticles();
+  
+  // 4. 화면 플래시 페이드 아웃 처리
+  if (bossDeathFlash > 0) {
+    rectMode(CORNER);
+    fill(255, 255, 255, bossDeathFlash);
+    rect(0, 0, width, height);
+    bossDeathFlash -= 8; // 서서히 밝기가 줄어듦
+  }
   pop();
 
   bossDeathTimer--;
@@ -877,11 +910,66 @@ function drawGameOverScreen() {
   fill(255, 200, 0); textSize(width * 0.02); text("> Click to re-deploy your soul", width / 2, height / 2 + height * 0.1);
 }
 
+// 승리 화면 효과 추가 (콘페티 축포 및 텍스트 펄스 글로우)
 function drawVictoryScreen() {
   push(); rectMode(CORNER); fill(0, 150); rect(0, 0, width, height); pop();
-  textAlign(CENTER, CENTER); fill(255, 215, 0); textSize(width * 0.06); text("VICTORY!", width / 2, height / 2 - height * 0.1);
+
+  // 1. 컬러풀 콘페티 파티클 실시간 생성 및 업데이트
+  if (victoryConfetti.length < 180) {
+    victoryConfetti.push({
+      pos: createVector(random(width), random(-60, -10)),
+      vel: createVector(random(-2.5, 2.5), random(3.5, 7.5)),
+      color: [random(130, 255), random(130, 255), random(255)],
+      size: random(7, 13),
+      angle: random(TWO_PI),
+      spin: random(-0.08, 0.08)
+    });
+  }
+
+  // 콘페티 렌더링 루프
+  push();
+  noStroke();
+  for (let i = victoryConfetti.length - 1; i >= 0; i--) {
+    let c = victoryConfetti[i];
+    c.pos.add(c.vel);
+    c.angle += c.spin;
+    
+    // 바닥으로 떨어지면 위에서 재생성시켜 끊김없는 효과 연출
+    if (c.pos.y > height) {
+      c.pos.y = random(-50, -10);
+      c.pos.x = random(width);
+      c.vel.y = random(3.5, 7.5);
+    }
+    
+    push();
+    translate(c.pos.x, c.pos.y);
+    rotate(c.angle);
+    fill(c.color[0], c.color[1], c.color[2]);
+    rectMode(CENTER);
+    rect(0, 0, c.size, c.size * 1.6);
+    pop();
+  }
+  pop();
+
+  // 2. 타이틀 텍스트 연출 (네온 느낌의 글로우 효과 및 크기 펄스)
+  let textPulse = sin(frameCount * 0.07) * 6;
+  textAlign(CENTER, CENTER); 
+  
+  push();
+  drawingContext.shadowBlur = 45; 
+  drawingContext.shadowColor = color(255, 215, 0);
+  fill(255, 215, 0); 
+  textSize(width * 0.06 + textPulse); 
+  text("VICTORY!", width / 2, height / 2 - height * 0.1);
+  pop();
+  
   fill(255); textSize(width * 0.03); text("슝슝이의 모험을 성공적으로 마쳤습니다!", width / 2, height / 2);
-  fill(200); textSize(width * 0.02); text("화면을 클릭하여 개발자 소감 보기", width / 2, height / 2 + height * 0.1);
+  
+  // 3. 부드럽게 반짝이는 하단 안내문
+  let blinkAlpha = map(sin(frameCount * 0.09), -1, 1, 100, 255);
+  fill(200, 200, 200, blinkAlpha); 
+  textSize(width * 0.02); 
+  text("화면을 클릭하여 개발자 소감 보기", width / 2, height / 2 + height * 0.1);
 }
 
 function drawTeamCommentsScreen() {
@@ -890,7 +978,7 @@ function drawTeamCommentsScreen() {
   fill(255); textSize(width * 0.018); let startY = height * 0.4, spacingY = height * 0.1;
   text("권혁준: \"팀 프로젝트로 게임을 만드는 건 처음이었는데, 프로그래밍 역량과 게임 기획 능력을 확인할 수 있는 좋은 기회였습니다.\"", width / 2, startY);
   text("박소미: \"게임의 스토리와 그래픽 디자인을 내 손으로 직접 만들게 될 줄은 몰랐습니다. 직접 만드니 감회가 새로웠습니다.\"", width / 2, startY + spacingY);
-  text("양진우: \"프로그래밍을 시작한지 3개월만에 직접 게임을 만들어야했기에 막막했지만,\n 팀원들과 함께 공부하고 노력하며 만들어낸 결과물을 플레이해보니 정말 뿌듯했습니다.\"", width / 2, startY + spacingY * 2);
+  text("양진우: \"PROG_START 한 지 3개월 만에 직접 게임을 만들어야했기에 막막했지만,\n 팀원들과 함께 공부하고 노력하며 만들어낸 결과물을 플레이해보니 정말 뿌듯했습니다.\"", width / 2, startY + spacingY * 2);
   fill(200, 200, 200, map(sin(frameCount * 0.1), -1, 1, 100, 255)); textSize(width * 0.015); text("▶ 화면을 클릭하여 메인 화면으로 돌아가기", width / 2, height * 0.85);
   pop();
 }
@@ -964,7 +1052,10 @@ function mousePressed() {
   } else if (gameState === "VIDEO") endVideo();
   else if (gameState === "ENDING_VIDEO") nextEndingVideo();
   else if (gameState === "GAMEOVER" || gameState === "TEAM_COMMENTS") { currentLevel = 1; initGame(); gameState = "START"; showDescWindow = false; playBGM(assets.bgm.start); }
-  else if (gameState === "VICTORY") gameState = "TEAM_COMMENTS";
+  else if (gameState === "VICTORY") {
+    gameState = "TEAM_COMMENTS";
+    victoryConfetti = []; // 다음 씬 이동 전 콘페티 리스트 비우기
+  }
 }
 
 function endVideo() {
